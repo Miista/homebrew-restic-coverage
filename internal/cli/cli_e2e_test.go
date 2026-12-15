@@ -15,6 +15,7 @@ import (
 type fakeRunner struct {
 	hostRoot string
 	included []string // paths reported by the dry-run
+	excluded []string // paths the dry-run reports as "excluded" (any exclude mechanism)
 	shells   []string // every command line seen
 }
 
@@ -29,6 +30,9 @@ func (f *fakeRunner) Shell(cmdline string) (string, error) {
 		var b strings.Builder
 		for _, p := range f.included {
 			fmt.Fprintf(&b, "new       %s, saved in 0.001s (1 KiB added)\n", p)
+		}
+		for _, p := range f.excluded {
+			fmt.Fprintf(&b, "excluded %s\n", p)
 		}
 		return b.String(), nil
 	case strings.Contains(cmdline, "hostname"):
@@ -108,6 +112,72 @@ func TestCheckViolation(t *testing.T) {
 	}
 	if strings.Contains(got, "noise.log") || strings.Contains(got, "legacy/data/old.db") {
 		t.Errorf("excluded/ignored paths leaked into %q", got)
+	}
+}
+
+// writeFile creates root/rel with some content.
+func writeFile(t *testing.T, root, rel string) {
+	t.Helper()
+	full := filepath.Join(root, rel)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A file kept out of the backup by a rule the tool cannot see in the command
+// line (an --exclude-file entry here) is accounted for because restic itself
+// reports it as excluded. The same file without that report is a violation:
+// the tool must not wave through what restic didn't exclude.
+func TestCheckResticExcludedFile(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		resticSaysEx bool
+		wantCode     int
+	}{
+		{"restic reports it excluded", true, 0},
+		{"restic does not report it", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, f := setup(t, false)
+			writeFile(t, o.HostRoot, "svc/data/live.db")
+			if tc.resticSaysEx {
+				f.excluded = []string{o.HostRoot + "/svc/data/live.db"}
+			}
+			var out strings.Builder
+			if code := Run(optArgs(o, "check"), &out); code != tc.wantCode {
+				t.Fatalf("exit %d, want %d: %s", code, tc.wantCode, out.String())
+			}
+			if leaked := strings.Contains(out.String(), "svc/data/live.db"); leaked == tc.resticSaysEx {
+				t.Errorf("live.db listed=%v, want %v: %q", leaked, !tc.resticSaysEx, out.String())
+			}
+		})
+	}
+}
+
+// restic names an excluded directory once, not each file below it; every
+// file below must count as excluded, but a sibling that merely shares the
+// name prefix must not.
+func TestCheckResticExcludedDirectory(t *testing.T) {
+	o, f := setup(t, false)
+	writeFile(t, o.HostRoot, "svc/data/cache/a.bin")
+	writeFile(t, o.HostRoot, "svc/data/cache/deep/b.bin")
+	writeFile(t, o.HostRoot, "svc/data/cachex/c.bin") // shares the prefix "svc/data/cache", not below it
+	f.excluded = []string{o.HostRoot + "/svc/data/cache"}
+	var out strings.Builder
+	if code := Run(optArgs(o, "check"), &out); code != 1 {
+		t.Fatalf("exit %d, want 1 (svc/data/cachex is undecided): %s", code, out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "svc/data/cachex/c.bin") {
+		t.Errorf("prefix sibling svc/data/cachex/c.bin must be a violation: %q", got)
+	}
+	for _, covered := range []string{"svc/data/cache/a.bin", "svc/data/cache/deep/b.bin"} {
+		if strings.Contains(got, covered) {
+			t.Errorf("%s is below an excluded directory and must not be listed: %q", covered, got)
+		}
 	}
 }
 

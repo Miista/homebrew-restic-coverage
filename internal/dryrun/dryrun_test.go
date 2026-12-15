@@ -130,6 +130,57 @@ func TestIncludedIdentityRoots(t *testing.T) {
 	}
 }
 
+const vvWithExcluded = `open repository
+new       /hostenv/pi/.env, saved in 0.002s (1 KiB added)
+unchanged /home/admin/docker/pi/linkding/data/config.json
+excluded /home/admin/docker/pi/linkding/data/db.sqlite3
+excluded /hostenv/pi/cache/
+new       /home/admin/docker/pi/excluded-looking/name.txt, saved in 0.001s
+Would add to the repository: 1 KiB`
+
+func TestWalkSourcesExcluded(t *testing.T) {
+	r := fakeRunner{out: map[string]string{"--verbose=2": vvWithExcluded}}
+	w, err := WalkSources(r, "restic backup ...", "/hostenv", "/home/admin/docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInc := []string{
+		"/home/admin/docker/pi/.env",
+		"/home/admin/docker/pi/excluded-looking/name.txt", // "excluded" inside a path is not an excluded line
+		"/home/admin/docker/pi/linkding/data/config.json",
+	}
+	wantExc := []string{
+		"/home/admin/docker/pi/cache", // /hostenv mapped, trailing slash stripped
+		"/home/admin/docker/pi/linkding/data/db.sqlite3",
+	}
+	if !reflect.DeepEqual(w.Included, wantInc) {
+		t.Errorf("Included = %v, want %v", w.Included, wantInc)
+	}
+	if !reflect.DeepEqual(w.Excluded, wantExc) {
+		t.Errorf("Excluded = %v, want %v", w.Excluded, wantExc)
+	}
+}
+
+func TestWalkSourcesNothingExcluded(t *testing.T) {
+	r := fakeRunner{out: map[string]string{"--verbose=2": vvOut}}
+	w, err := WalkSources(r, "restic backup ...", "/hostenv", "/home/admin/docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Excluded) != 0 {
+		t.Errorf("Excluded = %v, want none", w.Excluded)
+	}
+}
+
+// Only excluded lines and no included ones still means restic produced no
+// usable file list: an error, never an empty-but-OK walk.
+func TestWalkSourcesOnlyExcludedIsError(t *testing.T) {
+	r := fakeRunner{out: map[string]string{"--verbose=2": "excluded /home/admin/docker/pi/x\n"}}
+	if _, err := WalkSources(r, "restic backup ...", "/hostenv", "/home/admin/docker"); err == nil {
+		t.Fatal("expected error when restic reports no included paths")
+	}
+}
+
 func TestIncludedEmpty(t *testing.T) {
 	r := fakeRunner{out: map[string]string{"--verbose=2": "processed 0 files"}, err: errors.New("boom")}
 	if _, err := Included(r, "restic backup ...", "/hostenv", "/h"); err == nil {

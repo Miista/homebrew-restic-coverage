@@ -233,7 +233,7 @@ func advisories(a *audit, out io.Writer) {
 }
 
 func (a *audit) audit(o Options) (coverage.Report, string, error) {
-	included, err := dryrun.Included(a.runner, a.cmdline, o.ScanRoot, a.hostRoot)
+	walk, err := dryrun.WalkSources(a.runner, a.cmdline, o.ScanRoot, a.hostRoot)
 	if err != nil {
 		return coverage.Report{}, "", err
 	}
@@ -253,7 +253,11 @@ func (a *audit) audit(o Options) (coverage.Report, string, error) {
 	if err != nil {
 		return coverage.Report{}, ignoreFile, err
 	}
-	rep := coverage.Audit(included, ondisk, patterns)
+	// restic's own "excluded" lines account for every exclude mechanism
+	// (--exclude-file included); the parsed --exclude patterns stay, because
+	// they also cover matching files outside every source, which restic never
+	// walks and so never reports.
+	rep := coverage.Audit(walk.Included, walk.Excluded, ondisk, patterns)
 	rep.Skipped = skipped
 	return rep, ignoreFile, nil
 }

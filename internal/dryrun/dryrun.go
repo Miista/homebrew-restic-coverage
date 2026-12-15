@@ -16,6 +16,12 @@ import (
 var (
 	cmdRe      = regexp.MustCompile(`dry-run: (.*restic backup .*)$`)
 	includedRe = regexp.MustCompile(`^(?:new|changed|modified|unchanged) +(.*?)(?:, saved in .*)?$`)
+	// restic prints "excluded PATH" for every path inside a backup source that
+	// an exclude rule matched, whatever the mechanism (--exclude,
+	// --exclude-file, --iexclude, --exclude-if-present, ...). Paths outside
+	// every source are never walked, so they never appear here: "excluded"
+	// always means a deliberate rule, never "not covered".
+	excludedRe = regexp.MustCompile(`^excluded +(.*)$`)
 )
 
 // Command asks resticprofile for the exact restic backup command of the
@@ -73,33 +79,58 @@ func HostRoot(cmdline string) string {
 	return ""
 }
 
-// Included runs the backup command with --dry-run -vv and returns every path
-// restic would include, normalized: the scanRoot prefix (the in-container
-// mount of the audited tree) is rewritten to hostRoot, and directory entries
-// lose their trailing slash. The result is sorted and de-duplicated.
-func Included(r run.Runner, cmdline, scanRoot, hostRoot string) ([]string, error) {
+// Walk is restic's own answer for every path it visited in the backup
+// sources: what it would back up, and what an exclude rule kept out.
+type Walk struct {
+	Included []string // would be backed up
+	Excluded []string // matched an exclude rule; a directory covers everything below it
+}
+
+// WalkSources runs the backup command with --dry-run -vv and returns every
+// path restic would include and every path it excluded, normalized: the
+// scanRoot prefix (the in-container mount of the audited tree) is rewritten
+// to hostRoot, and directory entries lose their trailing slash. Both lists
+// are sorted and de-duplicated. An empty include list is an error (restic
+// failed or the profile backs up nothing).
+func WalkSources(r run.Runner, cmdline, scanRoot, hostRoot string) (Walk, error) {
 	out, _ := r.Shell(cmdline + " --dry-run --verbose=2 2>/dev/null")
-	set := map[string]struct{}{}
-	for _, line := range strings.Split(out, "\n") {
-		m := includedRe.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		p := strings.TrimSuffix(m[1], "/")
+	inc, exc := map[string]struct{}{}, map[string]struct{}{}
+	norm := func(p string) string {
+		p = strings.TrimSuffix(p, "/")
 		if scanRoot != "" && scanRoot != hostRoot {
 			if rest, ok := strings.CutPrefix(p, scanRoot); ok {
 				p = hostRoot + rest
 			}
 		}
-		set[p] = struct{}{}
+		return p
 	}
-	if len(set) == 0 {
-		return nil, fmt.Errorf("restic dry-run produced no file list (%s)", r.Where())
+	for _, line := range strings.Split(out, "\n") {
+		if m := includedRe.FindStringSubmatch(line); m != nil {
+			inc[norm(m[1])] = struct{}{}
+		} else if m := excludedRe.FindStringSubmatch(line); m != nil {
+			exc[norm(m[1])] = struct{}{}
+		}
 	}
+	if len(inc) == 0 {
+		return Walk{}, fmt.Errorf("restic dry-run produced no file list (%s)", r.Where())
+	}
+	return Walk{Included: sorted(inc), Excluded: sorted(exc)}, nil
+}
+
+// Included is WalkSources without the excluded paths.
+func Included(r run.Runner, cmdline, scanRoot, hostRoot string) ([]string, error) {
+	w, err := WalkSources(r, cmdline, scanRoot, hostRoot)
+	if err != nil {
+		return nil, err
+	}
+	return w.Included, nil
+}
+
+func sorted(set map[string]struct{}) []string {
 	paths := make([]string, 0, len(set))
 	for p := range set {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	return paths, nil
+	return paths
 }
