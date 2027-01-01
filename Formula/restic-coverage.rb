@@ -5,21 +5,21 @@
 class ResticCoverage < Formula
   desc "Audit that everything on disk is deliberately backed up, excluded, or ignored by a resticprofile setup"
   homepage "https://github.com/Miista/homebrew-restic-coverage"
-  version "0.3.0"
+  version "0.4.0"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.3.0/restic-coverage_0.3.0_darwin_amd64.tar.gz"
-      sha256 "bd39424ea02290c6eb4689fcdfb5ea01002fa17a1f954414dde76ec7997a66d1"
+      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.4.0/restic-coverage_0.4.0_darwin_amd64.tar.gz"
+      sha256 "75fda3a94308c44f1d5b4e6aaf8181a78bc21eb3f2c4f8344884865be34bad37"
 
       define_method(:install) do
         bin.install "restic-coverage"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.3.0/restic-coverage_0.3.0_darwin_arm64.tar.gz"
-      sha256 "6e20c086d01c6787a37fde94689c3ced379c26b2a9999af50c89c3ce704156fd"
+      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.4.0/restic-coverage_0.4.0_darwin_arm64.tar.gz"
+      sha256 "e669c31fa0874d593eb80b82c21a668eb50cc15b7e075b2112b0824ec1c7e35d"
 
       define_method(:install) do
         bin.install "restic-coverage"
@@ -29,15 +29,15 @@ class ResticCoverage < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.3.0/restic-coverage_0.3.0_linux_amd64.tar.gz"
-      sha256 "f9e3d2b3c3d140489ab078551a02794eca525f895586c1bba30a92f17d56fa96"
+      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.4.0/restic-coverage_0.4.0_linux_amd64.tar.gz"
+      sha256 "75abbc733ebc141db9e32033008203cbd7f6473277fb9bf15ce4e7294119478b"
       define_method(:install) do
         bin.install "restic-coverage"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.3.0/restic-coverage_0.3.0_linux_arm64.tar.gz"
-      sha256 "6636a1c0a38f02d1e50d768b78e53b539048902a2f629a9afd50865ceaf0fe02"
+      url "https://github.com/Miista/homebrew-restic-coverage/releases/download/v0.4.0/restic-coverage_0.4.0_linux_arm64.tar.gz"
+      sha256 "06323c30551114d5c135a50568c628ffbb18a51939baa164ac34647bfed9e761"
       define_method(:install) do
         bin.install "restic-coverage"
       end
