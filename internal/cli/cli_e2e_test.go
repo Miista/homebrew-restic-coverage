@@ -337,10 +337,21 @@ func TestGitModeViolation(t *testing.T) {
 	}
 }
 
-func TestGitModeAdvisesCommittedData(t *testing.T) {
+func TestGitModeCommittedDataQuietByDefault(t *testing.T) {
 	o, _ := setupGit(t, false, true)
 	var out strings.Builder
 	if code := Run(optArgs(o, "check"), &out); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if got := out.String(); strings.Contains(got, "look like data") {
+		t.Errorf("committed-data advisory must be opt-in: %q", got)
+	}
+}
+
+func TestGitModeAdvisesCommittedData(t *testing.T) {
+	o, _ := setupGit(t, false, true)
+	var out strings.Builder
+	if code := Run(optArgs(o, "--tracked-data", "check"), &out); code != 0 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
 	got := out.String()

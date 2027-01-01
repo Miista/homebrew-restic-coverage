@@ -46,9 +46,12 @@ sudo apt update && sudo apt install restic-coverage
    `coverage-ignore` file.
 5. Whatever is left is new, undecided data → nonzero exit, optional alert.
 
-In git mode the audit also *advises* (without failing) when a git-tracked
-file looks like data or a secret — committing such a file quietly exempts it
-from the audit, so it's worth a deliberate second look.
+In git mode, `--tracked-data` (or `COVERAGE_TRACKED_DATA=on`) also *advises*
+(without failing) when a git-tracked file looks like data or a secret —
+committing such a file quietly exempts it from the audit, so it's worth a
+deliberate second look. It is off by default: on a healthy box the list is the
+same every run and stops being read. Catch leaks at commit time instead (e.g.
+a pre-commit hook), and use the flag for an occasional review.
 
 > **Split/sparse/v4 indexes** are rejected rather than misread — a wrong
 > tracked set would silently corrupt the candidate set. Use `--mode=data`

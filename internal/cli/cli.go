@@ -35,6 +35,10 @@ type Options struct {
 	IgnoreFile string // coverage-ignore path (empty = derive)
 	Mode       string // candidate set: auto | git | data
 	Notify     bool   // push results to the notify hooks (cron mode)
+	// TrackedData lists git-tracked files that look like data. Opt-in: the
+	// list is stable on a healthy box, and a note that never changes stops
+	// being read. Leaks are better caught at commit time.
+	TrackedData bool
 }
 
 func envOr(key, def string) string {
@@ -56,6 +60,7 @@ func Run(args []string, out io.Writer) int {
 	fs.StringVar(&o.IgnoreFile, "ignore-file", envOr("COVERAGE_IGNORE_FILE", ""), "coverage-ignore file (default: <host-root>/<box>/restic/coverage-ignore)")
 	fs.StringVar(&o.Mode, "mode", envOr("COVERAGE_MODE", "auto"), "candidate set: git (files not tracked by git), data (data-like files), auto (git when the tree has a .git)")
 	fs.BoolVar(&o.Notify, "notify", os.Getenv("COVERAGE_NOTIFY") == "on", "push result to the notify hooks (scheduled runs)")
+	fs.BoolVar(&o.TrackedData, "tracked-data", os.Getenv("COVERAGE_TRACKED_DATA") == "on", "git mode: also list git-tracked files that look like data")
 	fs.Usage = func() { usage(out) }
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -119,6 +124,9 @@ Flags (env fallback in parentheses):
                                                 credentials*, *.key, *.pem, ...)
                                           auto  git when the tree has a .git
   --notify      (COVERAGE_NOTIFY=on)    push result to notify hooks (cron mode)
+  --tracked-data (COVERAGE_TRACKED_DATA=on)
+                                        git mode: also list git-tracked files
+                                        that look like data (never fails)
 
 Runs directly when resticprofile is on PATH (inside the container), otherwise
 through docker exec. The git index is read directly (no git binary needed);
@@ -195,14 +203,14 @@ func check(o Options, out io.Writer) int {
 		}
 		msg := fmt.Sprintf("%d %s path(s) on disk are neither backed up, profile-excluded, nor in %s:\n%s\n-> %s\nnote: if you added the path to profiles.yaml but still see this, also mount it into the restic container",
 			len(rep.Violations), candidateNoun(a.baseline), ignoreFile, strings.Join(rep.Violations, "\n"), fix)
-		defer advisories(a, out)
+		defer advisories(o, a, out)
 		return fail(o, a, out, msg)
 	}
 	fmt.Fprintf(out, "coverage OK — %d %s path(s) all backed up, excluded, or ignored with a reason\n", rep.Checked, candidateNoun(a.baseline))
 	if a.baseline == "git" {
 		fmt.Fprintf(out, "baseline: git index (%d tracked path(s) covered by the repo + its remote)\n", a.tracked)
 	}
-	advisories(a, out)
+	advisories(o, a, out)
 	if rep.Skipped > 0 {
 		fmt.Fprintf(out, "warning: %d unreadable path(s) skipped — run inside the container (or as root) for a complete audit\n", rep.Skipped)
 	}
@@ -221,9 +229,10 @@ func candidateNoun(baseline string) string {
 
 // advisories prints the non-fatal notes: data-like files that are tracked in
 // git. Tracking one silences the audit for it — worth a second look, but a
-// human already made a git decision there, so it is not a violation.
-func advisories(a *audit, out io.Writer) {
-	if len(a.notes) == 0 {
+// human already made a git decision there, so it is not a violation. Shown
+// only with --tracked-data.
+func advisories(o Options, a *audit, out io.Writer) {
+	if !o.TrackedData || len(a.notes) == 0 {
 		return
 	}
 	fmt.Fprintf(out, "note: %d git-tracked file(s) look like data — in git they are exempt from the audit; make sure that is deliberate:\n", len(a.notes))
@@ -330,6 +339,7 @@ func ignoreCmd(o Options, args []string, out io.Writer) int {
 	code := check(Options{ // interactive re-run: never notify
 		Container: o.Container, Profile: o.Profile, ScanRoot: o.ScanRoot,
 		HostRoot: o.HostRoot, IgnoreFile: o.IgnoreFile, Mode: o.Mode,
+		TrackedData: o.TrackedData,
 	}, out)
 	fmt.Fprintln(out, "remember to commit + push (and pull on the other box)")
 	return code
